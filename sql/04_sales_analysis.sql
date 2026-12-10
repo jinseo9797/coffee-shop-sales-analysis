@@ -37,7 +37,17 @@ SELECT store_location, sales_hour, transaction_records,
 FROM store_hour
 ORDER BY store_location, sales_hour;
 
--- 4) 카테고리별 매출과 비중
+-- 4) 전체 시간대별 매출 비중
+SELECT DATEPART(HOUR, transaction_time) AS sales_hour,
+       COUNT(*) AS transaction_records,
+       CAST(SUM(transaction_qty * unit_price) AS DECIMAL(18,2)) AS revenue,
+       CAST(100.0 * SUM(transaction_qty * unit_price)
+            / SUM(SUM(transaction_qty * unit_price)) OVER () AS DECIMAL(9,2)) AS revenue_pct
+FROM dbo.CoffeeTransactions
+GROUP BY DATEPART(HOUR, transaction_time)
+ORDER BY sales_hour;
+
+-- 5) 카테고리별 매출과 비중
 WITH category_sales AS (
     SELECT product_category,
            COUNT(*) AS transaction_records,
@@ -52,7 +62,7 @@ SELECT product_category, transaction_records, units_sold,
 FROM category_sales
 ORDER BY revenue DESC;
 
--- 5) 매장별 매출 상위 상품 5개
+-- 6) 매장별 매출 상위 상품 5개
 WITH product_revenue AS (
     SELECT store_location, product_detail,
            SUM(transaction_qty * unit_price) AS revenue
@@ -70,7 +80,7 @@ FROM ranked
 WHERE revenue_rank <= 5
 ORDER BY store_location, revenue_rank;
 
--- 6) 일별 매출
+-- 7) 일별 매출
 SELECT transaction_date,
        COUNT(*) AS transaction_records,
        SUM(transaction_qty) AS units_sold,
