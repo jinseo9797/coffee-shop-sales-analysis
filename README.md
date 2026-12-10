@@ -49,7 +49,7 @@
 
 ## 실행 방법
 
-1. [원본 데이터](https://mavenanalytics.io/data-playground/coffee-shop-sales)를 받아 CSV(UTF-8)로 저장합니다.
+1. [원본 데이터](https://mavenanalytics.io/data-playground/coffee-shop-sales)는 엑셀 파일입니다. CSV(UTF-8)로 저장하되, 날짜는 YYYY-MM-DD, 시간은 HH:MM:SS 형식으로 맞춥니다.
 2. SQL Server에서 `01`을 실행하고, `02`의 CSV 경로를 저장한 파일로 바꿔 적재합니다.
 3. `03`부터 `05`까지 순서대로 실행합니다.
 4. Tableau Public에서 `.twbx` 파일을 엽니다. 데이터를 새로 고치려면 파일 경로를 다시 지정해야 할 수 있습니다.
