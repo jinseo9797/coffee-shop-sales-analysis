@@ -1,85 +1,80 @@
--- 매출 및 판매 패턴 분석
--- 주문 묶음 ID, 고객 ID, 원가 정보는 없음
+-- 매장·시간대·상품별 매출
+-- 매출 = 수량 × 단가 (할인·환불 미반영). 주문 묶음 ID, 고객 ID, 원가 정보는 없음
 USE CoffeeShopAnalytics;
 GO
--- 전체 지표
-SELECT
-    COUNT(*) AS transaction_count,
-    SUM(transaction_qty) AS units_sold,
-    CAST(SUM(CAST(transaction_qty * unit_price AS DECIMAL(18,2))) AS DECIMAL(18,2)) AS revenue,
-    CAST(AVG(CAST(transaction_qty * unit_price AS DECIMAL(18,2))) AS DECIMAL(10,2)) AS revenue_per_transaction_record
+
+-- 1) 전체 지표
+SELECT COUNT(*) AS transaction_records,
+       SUM(transaction_qty) AS units_sold,
+       CAST(SUM(transaction_qty * unit_price) AS DECIMAL(18,2)) AS revenue,
+       CAST(SUM(transaction_qty * unit_price) / COUNT(*) AS DECIMAL(18,2)) AS revenue_per_record
 FROM dbo.CoffeeTransactions;
 
--- 매장별 매출
-SELECT
-    store_location,
-    COUNT(*) AS transaction_count,
-    SUM(transaction_qty) AS units_sold,
-    CAST(SUM(CAST(transaction_qty * unit_price AS DECIMAL(18,2))) AS DECIMAL(18,2)) AS revenue,
-    CAST(AVG(CAST(transaction_qty * unit_price AS DECIMAL(18,2))) AS DECIMAL(10,2)) AS revenue_per_transaction_record
+-- 2) 매장별 매출, 기록당 매출, 기록당 수량
+SELECT store_location,
+       COUNT(*) AS transaction_records,
+       SUM(transaction_qty) AS units_sold,
+       CAST(SUM(transaction_qty * unit_price) AS DECIMAL(18,2)) AS revenue,
+       CAST(SUM(transaction_qty * unit_price) / COUNT(*) AS DECIMAL(18,2)) AS revenue_per_record,
+       CAST(1.0 * SUM(transaction_qty) / COUNT(*) AS DECIMAL(18,3)) AS units_per_record
 FROM dbo.CoffeeTransactions
 GROUP BY store_location
 ORDER BY revenue DESC;
 
--- 매장별 시간대 매출
-SELECT
-    store_location,
-    DATEPART(HOUR, transaction_time) AS sales_hour,
-    COUNT(*) AS transaction_count,
-    SUM(transaction_qty) AS units_sold,
-    CAST(SUM(CAST(transaction_qty * unit_price AS DECIMAL(18,2))) AS DECIMAL(18,2)) AS revenue
-FROM dbo.CoffeeTransactions
-GROUP BY store_location, DATEPART(HOUR, transaction_time)
+-- 3) 매장별 시간대 매출과 매장 안에서의 비중
+WITH store_hour AS (
+    SELECT store_location,
+           DATEPART(HOUR, transaction_time) AS sales_hour,
+           COUNT(*) AS transaction_records,
+           SUM(transaction_qty * unit_price) AS revenue
+    FROM dbo.CoffeeTransactions
+    GROUP BY store_location, DATEPART(HOUR, transaction_time)
+)
+SELECT store_location, sales_hour, transaction_records,
+       CAST(revenue AS DECIMAL(18,2)) AS revenue,
+       CAST(100.0 * revenue / SUM(revenue) OVER (PARTITION BY store_location)
+            AS DECIMAL(9,2)) AS store_revenue_pct
+FROM store_hour
 ORDER BY store_location, sales_hour;
 
--- 월별 매출 및 전월 대비 증감률
-;WITH Monthly AS (
-    SELECT DATEFROMPARTS(YEAR(transaction_date), MONTH(transaction_date), 1) AS sales_month,
-           CAST(SUM(CAST(transaction_qty * unit_price AS DECIMAL(18,2))) AS DECIMAL(18,2)) AS revenue
+-- 4) 카테고리별 매출과 비중
+WITH category_sales AS (
+    SELECT product_category,
+           COUNT(*) AS transaction_records,
+           SUM(transaction_qty) AS units_sold,
+           SUM(transaction_qty * unit_price) AS revenue
     FROM dbo.CoffeeTransactions
-    GROUP BY DATEFROMPARTS(YEAR(transaction_date), MONTH(transaction_date), 1)
-), Comparison AS (
-    SELECT sales_month, revenue,
-           LAG(revenue) OVER (ORDER BY sales_month) AS prev_month_revenue
-    FROM Monthly
+    GROUP BY product_category
 )
-SELECT sales_month, revenue, prev_month_revenue,
-       CAST(100.0 * (revenue - prev_month_revenue) / NULLIF(prev_month_revenue, 0) AS DECIMAL(10,2)) AS mom_growth_pct
-FROM Comparison
-ORDER BY sales_month;
-
--- 카테고리별 매출
-SELECT
-    product_category,
-    COUNT(*) AS transaction_count,
-    SUM(transaction_qty) AS units_sold,
-    CAST(SUM(CAST(transaction_qty * unit_price AS DECIMAL(18,2))) AS DECIMAL(18,2)) AS revenue
-FROM dbo.CoffeeTransactions
-GROUP BY product_category
+SELECT product_category, transaction_records, units_sold,
+       CAST(revenue AS DECIMAL(18,2)) AS revenue,
+       CAST(100.0 * revenue / SUM(revenue) OVER () AS DECIMAL(9,2)) AS revenue_share_pct
+FROM category_sales
 ORDER BY revenue DESC;
 
--- 매장별 매출 상위 상품 5개
-;WITH ProductRevenue AS (
+-- 5) 매장별 매출 상위 상품 5개
+WITH product_revenue AS (
     SELECT store_location, product_detail,
-           CAST(SUM(CAST(transaction_qty * unit_price AS DECIMAL(18,2))) AS DECIMAL(18,2)) AS revenue
+           SUM(transaction_qty * unit_price) AS revenue
     FROM dbo.CoffeeTransactions
     GROUP BY store_location, product_detail
-), Ranked AS (
+), ranked AS (
     SELECT store_location, product_detail, revenue,
-           ROW_NUMBER() OVER (PARTITION BY store_location ORDER BY revenue DESC, product_detail) AS revenue_rank
-    FROM ProductRevenue
+           ROW_NUMBER() OVER (PARTITION BY store_location
+                              ORDER BY revenue DESC, product_detail) AS revenue_rank
+    FROM product_revenue
 )
-SELECT store_location, revenue_rank, product_detail, revenue
-FROM Ranked
+SELECT store_location, revenue_rank, product_detail,
+       CAST(revenue AS DECIMAL(18,2)) AS revenue
+FROM ranked
 WHERE revenue_rank <= 5
 ORDER BY store_location, revenue_rank;
 
--- 일별 매출
-SELECT
-    transaction_date,
-    COUNT(*) AS transaction_count,
-    SUM(transaction_qty) AS units_sold,
-    CAST(SUM(CAST(transaction_qty * unit_price AS DECIMAL(18,2))) AS DECIMAL(18,2)) AS revenue
+-- 6) 일별 매출
+SELECT transaction_date,
+       COUNT(*) AS transaction_records,
+       SUM(transaction_qty) AS units_sold,
+       CAST(SUM(transaction_qty * unit_price) AS DECIMAL(18,2)) AS revenue
 FROM dbo.CoffeeTransactions
 GROUP BY transaction_date
 ORDER BY transaction_date;
